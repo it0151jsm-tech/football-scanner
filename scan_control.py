@@ -106,9 +106,13 @@ def run_selected_leagues(selected,league_config,scan_one,*,report_for=None,on_pr
                 stopped=True
                 stop_reason=exc.reason
                 entry.update(status='safety_stop',reason=stop_reason,http_status=exc.status)
-            except Exception:
-                # No provider/request exception body or API key in reports.
-                entry.update(status='league_error',reason='unexpected_scan_error')
+            except Exception as exc:
+                # Keep provider bodies, URLs and credentials out of diagnostics.
+                import traceback
+                frame=traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
+                entry.update(status='league_error',reason='unexpected_scan_error',
+                    error_type=type(exc).__name__,
+                    error_location=f"{frame.filename.rsplit('/',1)[-1]}:{frame.lineno} ({frame.name})" if frame else 'unknown')
         records.append(entry)
         if on_progress is not None:
             try:
