@@ -2141,7 +2141,12 @@ def collect_data_center_statistics(run_id, event_ids=None):
         try:
             statistics=collect_statistics(event,fetch_history=fetch_history,fetch_xg=fetch_understat_with_diagnostics,
                 optional_fallback=optional_api_football_fallback,fetch_cup=data_center_cup_statistics,now=datetime.now(UTC))
-        except Exception:
+        except Exception as exc:
+            import traceback
+            frame=traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
+            result.setdefault('error_details',[]).append({'event_id':card.get('event_id'),
+                'match':card.get('match'),'error_type':type(exc).__name__,
+                'location':f"{Path(frame.filename).name}:{frame.lineno} ({frame.name})" if frame else 'unknown'})
             statistics={'schema_version':1,'event_id':card['event_id'],'status':'error',
                 'as_of':datetime.now(UTC).isoformat(),'reason':'statistics_processing_failed',
                 'sources':{},'teams':{},'h2h':None,'standings':None,
@@ -2159,7 +2164,7 @@ def analyze_data_center_run(run_id, min_odds=1.8, max_odds=2.05):
     """Optional original A/B/C on saved prices, with no Odds API request."""
     from odds_budget import OddsBatch
     context=data_center_run_context(run_id)
-    result={'status':'completed','run_id':run_id,'leagues':0,'errors':0,'odds_api_requests':0,'saved_counts':[0,0]}
+    result={'status':'completed','run_id':run_id,'leagues':0,'errors':0,'odds_api_requests':0,'saved_counts':[0,0],'error_details':[]}
     for key in context['selected']:
         batch=context['batches'].get(key)
         if batch is None or key not in LEAGUES:
@@ -2172,7 +2177,12 @@ def analyze_data_center_run(run_id, min_odds=1.8, max_odds=2.05):
             result['saved_counts'][0]+=counts[0]
             result['saved_counts'][1]+=counts[1]
             result['leagues']+=1
-        except Exception:
+        except Exception as exc:
+            import traceback
+            frame=traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
+            result['error_details'].append({'sport_key':key,'league':LEAGUES.get(key,(key,None))[0],
+                'error_type':type(exc).__name__,
+                'location':f"{Path(frame.filename).name}:{frame.lineno} ({frame.name})" if frame else 'unknown'})
             result['errors']+=1
     if result['errors']:
         result['status']='partial' if result['leagues'] else 'error'
@@ -2264,7 +2274,13 @@ with tab_scan:
                     elif analysis_summary.get('status') == 'partial':
                         st.warning(f"วิเคราะห์ได้บางส่วน {analysis_summary.get('leagues',0)} ลีก | มีข้อผิดพลาด {analysis_summary.get('errors',0)} ลีก — คู่และราคาที่บันทึกไว้ยังอยู่")
                     else:
-                        st.warning(f"สแกนราคาแล้ว แต่การวิเคราะห์ยังไม่สำเร็จครบ ({analysis_summary.get('errors',0)} ลีก) — ตรวจสถานะแหล่งข้อมูล")
+                        st.warning(f"สแกนราคาแล้ว แต่การวิเคราะห์ยังไม่สำเร็จครบ ({analysis_summary.get('errors',0)} ลีก) — ตรวจรายละเอียดข้อผิดพลาดด้านล่าง")
+                    for detail in analysis_summary.get('error_details',[]):
+                        st.error(f"วิเคราะห์ {detail.get('league') or detail.get('match') or detail.get('event_id')}: {detail.get('error_type','UnknownError')} ที่ {detail.get('location','unknown')}")
+                statistics_summary = scan_result.get('statistics_summary') if isinstance(scan_result,dict) else None
+                if isinstance(statistics_summary,dict):
+                    for detail in statistics_summary.get('error_details',[]):
+                        st.warning(f"โหลดสถิติ {detail.get('match') or detail.get('event_id')}: {detail.get('error_type','UnknownError')} ที่ {detail.get('location','unknown')}")
         render_center(load_data_center_cards(selected_leagues,regions,hours_limit),latest_scan_report(),safe_budget_status(api_key),
             analysis_rows=load_picks(limit=None))
     with analysis_panel(data_center_active):
