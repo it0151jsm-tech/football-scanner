@@ -1069,10 +1069,9 @@ def settle_leg(adjusted):
 
 
 def evaluate_market_poisson(matrix, market, side, point, odds):
-    """Expected return and mutually exclusive Asian settlement probabilities."""
     if odds <= 1:
         return None
-    ev = p_full_win = p_half_win = p_push = p_half_loss = p_full_loss = p_mixed = 0.0
+    ev = p_full_win = p_full_loss = p_other = 0.0
     legs = split_line(point)
     for home, away, prob in matrix:
         net = 0.0
@@ -1095,23 +1094,12 @@ def evaluate_market_poisson(matrix, market, side, point, odds):
             p_full_win += prob
         elif all(x == "loss" for x in outcomes):
             p_full_loss += prob
-        elif all(x == "push" for x in outcomes):
-            p_push += prob
-        elif "win" in outcomes and "push" in outcomes and "loss" not in outcomes:
-            p_half_win += prob
-        elif "loss" in outcomes and "push" in outcomes and "win" not in outcomes:
-            p_half_loss += prob
         else:
-            p_mixed += prob
-    p_partial = p_half_win + p_half_loss + p_push + p_mixed
+            p_other += prob
     return {
         "ev_pct": round(ev * 100.0, 2),
         "p_win": round(p_full_win * 100.0, 2),
-        "p_half_win": round(p_half_win * 100.0, 2),
-        "p_push": round(p_push * 100.0, 2),
-        "p_half_loss": round(p_half_loss * 100.0, 2),
-        "p_mixed": round(p_mixed * 100.0, 2),
-        "p_partial": round(p_partial * 100.0, 2),
+        "p_partial": round(p_other * 100.0, 2),
         "p_loss": round(p_full_loss * 100.0, 2),
         "score": round((p_full_win * 100.0) + (ev * 100.0), 2),
     }
@@ -1249,7 +1237,12 @@ def system_a_analysis(form5, form10, form_all, home_profile, away_profile, oppon
 def system_b_analysis(metrics, matrix, evaluation, lines, ou_line):
     """Model probabilities are calculated solely from the existing xG Poisson model."""
     if metrics is None or matrix is None or evaluation is None:
-        return {"available": False, "status": "ไม่มี Poisson/EV: xG ไม่รองรับ เก่า ไม่พอ หรือราคาใช้ไม่ได้", "calibrated": False}
+        return {
+            "available": False,
+            "status": "ไม่มี Poisson/EV: xG ไม่รองรับ เก่า ไม่พอ หรือราคาใช้ไม่ได้",
+            "calibrated": False,
+            "top_scorelines": [],
+        }
     hda = {"home": 0., "draw": 0., "away": 0.}
     over = under = 0.
     for h, a, probability in matrix:
@@ -1258,21 +1251,21 @@ def system_b_analysis(metrics, matrix, evaluation, lines, ou_line):
             over += probability * 100
         if all(h + a < line for line, _ in lines):
             under += probability * 100
-    # Persist the complete 13x13 score distribution so the Data Center can
-    # render the same Poisson evidence after the scan, without recalculating it.
-    max_home = max((h for h, _, _ in matrix), default=-1)
-    max_away = max((a for _, a, _ in matrix), default=-1)
-    score_lookup = {(h, a): probability * 100.0 for h, a, probability in matrix}
-    score_matrix_pct = [
-        [round(score_lookup.get((h, a), 0.0), 4) for a in range(max_away + 1)]
-        for h in range(max_home + 1)
-    ]
-    return {"available": True, "expected_goals": [metrics["home_lambda"], metrics["away_lambda"]],
-            "hda": {k: round(v, 2) for k, v in hda.items()}, "selection": evaluation,
-            "ou_line": ou_line, "ou": {"over_full": round(over, 2), "under_full": round(under, 2),
-                   "partial_or_push": round(max(0, 100 - over - under), 2)},
-            "score_matrix_pct": score_matrix_pct, "score_matrix_tail_label": "12+",
-            "calibrated": False, "status": "Poisson จาก xG จริง; ยังไม่ผ่าน Calibration; สมมติประตูสองทีมเป็นอิสระ"}
+    return {
+        "available": True,
+        "expected_goals": [metrics["home_lambda"], metrics["away_lambda"]],
+        "hda": {k: round(v, 2) for k, v in hda.items()},
+        "selection": evaluation,
+        "ou_line": ou_line,
+        "ou": {
+            "over_full": round(over, 2),
+            "under_full": round(under, 2),
+            "partial_or_push": round(max(0, 100 - over - under), 2),
+        },
+        "top_scorelines": summarize_score_matrix(matrix, top_n=6),
+        "calibrated": False,
+        "status": "Poisson จาก xG จริง; ยังไม่ผ่าน Calibration; สมมติประตูสองทีมเป็นอิสระ",
+    }
 
 
 def saved_analysis(raw):
@@ -1294,13 +1287,17 @@ def display_number(value, digits=1, suffix=""):
 def mobile_card_lines(row):
     """Plain text rows wrap on narrow screens; no horizontal data grid is required."""
     a, b = saved_analysis(row.get("analysis_a_json")), saved_analysis(row.get("analysis_b_json"))
-    text = [str(row.get("match") or "ไม่ทราบคู่"),
-            f"{row.get('league', '')} | {row.get('kickoff_th', '')} (ไทย)",
-            f"{row.get('selection', '')} @ {display_number(row.get('odds'), 2)} | {row.get('bookmaker', '')}"]
+    text = [
+        str(row.get("match") or "ไม่ทราบคู่"),
+        f"{row.get('league', '')} | {row.get('kickoff_th', '')} (ไทย)",
+        f"{row.get('selection', '')} @ {display_number(row.get('odds'), 2)} | {row.get('bookmaker', '')}",
+    ]
     if not a and not b:
         return text + ["ข้อมูลเดิม/ยังไม่มีราคา: สแกนเมื่อพร้อมเพื่อสร้างผล A/B ไม่สร้างเปอร์เซ็นต์ทดแทน", str(row.get("model_status") or "ไม่มีข้อมูล")]
-    text += [f"ระบบ A: {a.get('result', 'ข้อมูลไม่พอ')} | คะแนนหลักฐาน {display_number(a.get('score'))}/100",
-             str(a.get("status", ""))]
+    text += [
+        f"ระบบ A: {a.get('result', 'ข้อมูลไม่พอ')} | คะแนนหลักฐาน {display_number(a.get('score'))}/100",
+        str(a.get("status", "")),
+    ]
     for side, label in [("home", "เหย้า"), ("away", "เยือน")]:
         text.append(f"ฟอร์ม{label}: {a.get(side + '_form', {}).get('summary', 'ไม่มีข้อมูล')}")
         opponent = a.get("opponents", {}).get(side, {})
@@ -1310,26 +1307,38 @@ def mobile_card_lines(row):
     text.append(f"ฟอร์มเทียบเส้น (อัตราในอดีต ไม่ใช่โอกาสชนะ): 5 นัด {display_number(a.get('form5', {}).get('form_rate'), suffix='%')} | 10 นัด {display_number(a.get('form10', {}).get('form_rate'), suffix='%')}")
     price = a.get("price") or {}
     if price:
-        text += [f"First Observed Price: {display_number(price.get('first_odds'), 2)} เส้น {display_number(price.get('first_point'), 2)} ({price.get('first_at', '')})",
-                 f"ราคาปัจจุบัน ณ เวลาสแกน: {display_number(price.get('current_odds'), 2)} เส้น {display_number(price.get('current_point'), 2)} ({price.get('current_at', '')})",
-                 f"ราคาไหล: {price.get('status', '')} | เปลี่ยนค่าน้ำ {display_number(price.get('odds_delta'), 3)} — ไม่มีข้อมูลราคาเปิดจริง"]
+        text += [
+            f"First Observed Price: {display_number(price.get('first_odds'), 2)} เส้น {display_number(price.get('first_point'), 2)} ({price.get('first_at', '')})",
+            f"ราคาปัจจุบัน ณ เวลาสแกน: {display_number(price.get('current_odds'), 2)} เส้น {display_number(price.get('current_point'), 2)} ({price.get('current_at', '')})",
+            f"ราคาไหล: {price.get('status', '')} | เปลี่ยนค่าน้ำ {display_number(price.get('odds_delta'), 3)} — ไม่มีข้อมูลราคาเปิดจริง",
+        ]
     text.append(f"ระบบ B: {b.get('status', 'ไม่มีข้อมูล')}")
     if b.get("available"):
         goals, hda, ou, selection = b["expected_goals"], b["hda"], b["ou"], b["selection"]
-        text += [f"ประตูคาดการณ์ (λ ไม่ใช่สกอร์ฟันธง): เหย้า {goals[0]:.2f} / เยือน {goals[1]:.2f}",
-                 f"โอกาสจากโมเดล: เหย้าชนะ {hda['home']:.2f}% | เสมอ {hda['draw']:.2f}% | เยือนชนะ {hda['away']:.2f}%"]
-        if all(key in selection for key in ('p_half_win', 'p_push', 'p_half_loss')):
-            text.append(f"ตลาดนี้: ชนะเต็ม {selection['p_win']:.2f}% | ครึ่งชนะ {selection['p_half_win']:.2f}% | คืนทุน {selection['p_push']:.2f}% | ครึ่งแพ้ {selection['p_half_loss']:.2f}% | แพ้เต็ม {selection['p_loss']:.2f}% | EV {selection['ev_pct']:+.2f}%")
-        else:
-            text.append(f"ตลาดนี้: ชนะเต็ม {selection['p_win']:.2f}% | ผลผสม/คืนทุน {selection['p_partial']:.2f}% | แพ้เต็ม {selection['p_loss']:.2f}% | EV {selection['ev_pct']:+.2f}%")
+        text += [
+            f"ประตูคาดการณ์ (λ ไม่ใช่สกอร์ฟันธง): เหย้า {goals[0]:.2f} / เยือน {goals[1]:.2f}",
+            f"โอกาสจากโมเดล: เหย้าชนะ {hda['home']:.2f}% | เสมอ {hda['draw']:.2f}% | เยือนชนะ {hda['away']:.2f}%",
+            f"ตัวเลือกนี้: ชนะเต็ม {selection['p_win']:.2f}% | ผลครึ่ง/คืนทุน {selection['p_partial']:.2f}% | แพ้เต็ม {selection['p_loss']:.2f}% | EV {selection['ev_pct']:+.2f}%",
+        ]
         ou_note = "เส้นตลาดนี้" if row.get("market") == "Over/Under" else "เส้นอ้างอิงโมเดล ไม่ใช่ราคาที่เสนอ"
-        text.append(f"สูง/ต่ำ {b['ou_line']} ({ou_note}): สูงชนะเต็ม {ou['over_full']:.2f}% | ต่ำชนะเต็ม {ou['under_full']:.2f}% | ผลผสม/คืนทุน {ou['partial_or_push']:.2f}%")
+        text.append(f"สูง/ต่ำ {b['ou_line']} ({ou_note}): สูงชนะเต็ม {ou['over_full']:.2f}% | ต่ำชนะเต็ม {ou['under_full']:.2f}% | ผลครึ่ง/คืนทุน {ou['partial_or_push']:.2f}%")
+        top_lines = b.get("top_scorelines") or []
+        if top_lines:
+            text.append("สกอร์เด่นจาก Matrix: " + ", ".join(f"{x['scoreline']} ({x['probability_pct']:.1f}%)" for x in top_lines[:4]))
     else:
         text.append("ประตูคาดการณ์ / โอกาสชนะ–เสมอ–แพ้ / โอกาสสูง–ต่ำ / EV: ไม่มีข้อมูลโมเดลที่พร้อมใช้")
+    comp = a.get("ah_ou_comparison") or {}
+    if comp.get("available"):
+        text.append("เปรียบเทียบ AH กับ OU: " + str(comp.get("comparison_summary") or ""))
+    completeness = a.get("data_completeness") or {}
+    if completeness.get("status"):
+        text.append("ความครบถ้วนของข้อมูล: " + str(completeness["status"]))
     ev = b.get("selection", {}).get("ev_pct") if b.get("available") else None
-    text += ["ระบบ C (อ่าน A/B ร่วมกัน): " + choose_recommendation(a.get("score"), ev, bool(row.get("odds_in_range", 1))),
-             "สถานะข้อมูล: " + str(row.get("model_status") or "ไม่มีข้อมูล"),
-             "ยังไม่ผ่าน Calibration; First Observed Price ไม่ใช่ราคาเปิดจริง"]
+    text += [
+        "ระบบ C (อ่าน A/B ร่วมกัน): " + choose_recommendation(a.get("score"), ev, bool(row.get("odds_in_range", 1))),
+        "สถานะข้อมูล: " + str(row.get("model_status") or "ไม่มีข้อมูล"),
+        "ยังไม่ผ่าน Calibration; First Observed Price ไม่ใช่ราคาเปิดจริง",
+    ]
     return text
 
 
@@ -2147,63 +2156,61 @@ def data_center_cup_statistics(event):
 def collect_data_center_statistics(run_id, event_ids=None):
     from data_center_stats import collect_statistics
     from data_center_store import load_latest, save_enrichment
-    context=data_center_run_context(run_id)
+    context = data_center_run_context(run_id)
     with db() as con:
-        cards=load_latest(con,context['selected'],context['regions'],context['hours_limit'])
-    requested=set(event_ids) if event_ids is not None else None
-    result={'status':'completed','run_id':run_id,'fixtures':0,'errors':0,'odds_api_requests':0}
+        cards = load_latest(con, context['selected'], context['regions'], context['hours_limit'])
+    requested = set(event_ids) if event_ids is not None else None
+    result = {'status': 'completed', 'run_id': run_id, 'fixtures': 0, 'errors': 0, 'odds_api_requests': 0}
     for card in cards:
         if requested is not None and card['event_id'] not in requested:
             continue
-        event=dict(card,csv_code=LEAGUES.get(card['sport_key'],('',None))[1])
+        event = dict(card, csv_code=LEAGUES.get(card['sport_key'], ('', None))[1])
         try:
-            statistics=collect_statistics(event,fetch_history=fetch_history,fetch_xg=fetch_understat_with_diagnostics,
-                optional_fallback=optional_api_football_fallback,fetch_cup=data_center_cup_statistics,now=datetime.now(UTC))
-        except Exception as exc:
-            import traceback
-            frame=traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
-            result.setdefault('error_details',[]).append({'event_id':card.get('event_id'),
-                'match':card.get('match'),'error_type':type(exc).__name__,
-                'location':f"{Path(frame.filename).name}:{frame.lineno} ({frame.name})" if frame else 'unknown'})
-            statistics={'schema_version':1,'event_id':card['event_id'],'status':'error',
-                'as_of':datetime.now(UTC).isoformat(),'reason':'statistics_processing_failed',
-                'sources':{},'teams':{},'h2h':None,'standings':None,
-                'limitations':['โหลดสถิติไม่สำเร็จ โปรแกรมและราคายังอยู่ครบ ไม่สร้างสถิติทดแทน']}
-            result['errors']+=1
-        statistics.update(event_id=card['event_id'],sport_key=card['sport_key'],
-            home_team=card['home_team'],away_team=card['away_team'],kickoff_utc=card['kickoff_utc'])
+            statistics = collect_statistics(
+                event, fetch_history=fetch_history, fetch_xg=fetch_understat_with_diagnostics,
+                optional_fallback=optional_api_football_fallback, fetch_cup=data_center_cup_statistics, now=datetime.now(UTC),
+            )
+        except Exception:
+            statistics = {
+                'schema_version': 1, 'event_id': card['event_id'], 'status': 'error',
+                'as_of': datetime.now(UTC).isoformat(), 'reason': 'statistics_processing_failed',
+                'sources': {}, 'teams': {}, 'h2h': None, 'standings': None,
+                'limitations': ['โหลดสถิติไม่สำเร็จ โปรแกรมและราคายังอยู่ครบ ไม่สร้างสถิติทดแทน'],
+            }
+            result['errors'] += 1
+        statistics.update(
+            event_id=card['event_id'], sport_key=card['sport_key'],
+            home_team=card['home_team'], away_team=card['away_team'], kickoff_utc=card['kickoff_utc'],
+        )
         with db() as con:
-            save_enrichment(con,run_id,card['event_id'],statistics)
-        result['fixtures']+=1
+            save_enrichment(con, run_id, card['event_id'], statistics)
+        result['fixtures'] += 1
     return result
 
 
 def analyze_data_center_run(run_id, min_odds=1.8, max_odds=2.05):
     """Optional original A/B/C on saved prices, with no Odds API request."""
     from odds_budget import OddsBatch
-    context=data_center_run_context(run_id)
-    result={'status':'completed','run_id':run_id,'leagues':0,'errors':0,'odds_api_requests':0,'saved_counts':[0,0],'error_details':[]}
+    context = data_center_run_context(run_id)
+    result = {'status': 'completed', 'run_id': run_id, 'leagues': 0, 'errors': 0, 'odds_api_requests': 0, 'saved_counts': [0, 0]}
     for key in context['selected']:
-        batch=context['batches'].get(key)
+        batch = context['batches'].get(key)
         if batch is None or key not in LEAGUES:
             continue
         try:
-            cached=OddsBatch(batch['matches'],batch['received_at'])
-            output=scan_league(key,*LEAGUES[key],context['hours_limit'],min_odds,max_odds,
-                context['regions'],'',odds_result=(cached,batch.get('remaining'),batch.get('used')))
-            counts=save_picks(output[0],output[1])
-            result['saved_counts'][0]+=counts[0]
-            result['saved_counts'][1]+=counts[1]
-            result['leagues']+=1
-        except Exception as exc:
-            import traceback
-            frame=traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
-            result['error_details'].append({'sport_key':key,'league':LEAGUES.get(key,(key,None))[0],
-                'error_type':type(exc).__name__,
-                'location':f"{Path(frame.filename).name}:{frame.lineno} ({frame.name})" if frame else 'unknown'})
-            result['errors']+=1
+            cached = OddsBatch(batch['matches'], batch['received_at'])
+            output = scan_league(
+                key, *LEAGUES[key], context['hours_limit'], min_odds, max_odds,
+                context['regions'], '', odds_result=(cached, batch.get('remaining'), batch.get('used')),
+            )
+            counts = save_picks(output[0], output[1])
+            result['saved_counts'][0] += counts[0]
+            result['saved_counts'][1] += counts[1]
+            result['leagues'] += 1
+        except Exception:
+            result['errors'] += 1
     if result['errors']:
-        result['status']='partial' if result['leagues'] else 'error'
+        result['status'] = 'partial' if result['leagues'] else 'error'
     return result
 
 
