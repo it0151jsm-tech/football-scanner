@@ -297,7 +297,7 @@ def analysis_summary_html(card):
                 top = sorted(cells, reverse=True)[:5]
                 if top:
                     output.append('<p>สกอร์ที่มีโอกาสสูงสุดจากเมทริกซ์ (ไม่ใช่สกอร์ฟันธง): '
-                                  + ' · '.join(f'{h}–{a if a < 12 else "12+"} {p:.2f}%'
+                                  + ' · '.join(f'{h}–{a if a < 12 else "12+"} {p:.1f}%'
                                                for p, h, a in top) + '</p>')
                 output.append('<details class="dc-poisson-matrix"><summary>เปิด Poisson Score Matrix เต็ม</summary>'
                               '<p class="dc-analysis-note">แถว = ประตูเจ้าบ้าน · คอลัมน์ = ประตูทีมเยือน · ช่อง 12 แทน 12 ประตูขึ้นไป</p>'
@@ -309,7 +309,7 @@ def analysis_summary_html(card):
                     output.append('<tr><th>' + ('12+' if home_goals == 12 else str(home_goals)) + '</th>')
                     for raw_probability in line:
                         probability = _number(raw_probability, 0, 100)
-                        output.append('<td>' + (f'{probability:.2f}%' if probability is not None else '—') + '</td>')
+                        output.append('<td>' + (f'{probability:.1f}%' if probability is not None else '—') + '</td>')
                     output.append('</tr>')
                 output.append('</tbody></table></div></details>')
         else:
