@@ -41,7 +41,7 @@ class ResearchModelTests(unittest.TestCase):
         self.assertLess(elo_update(1500, 1500, 0), 1500)
 
     def test_ewma_weights_recent_values_more_heavily(self):
-        self.assertAlmostEqual(ewma([0, 0, 10], 0.5), 7.5)
+        self.assertAlmostEqual(ewma([0, 0, 10], 0.5), 5.0)
         self.assertAlmostEqual(ewma([1, 2, 3], 1.0), 3.0)
 
     def test_brier_score(self):
