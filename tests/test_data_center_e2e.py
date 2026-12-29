@@ -334,6 +334,9 @@ class DataCenterEndToEndTests(unittest.TestCase):
         cards=self.cards()
         self.assertEqual(len(cards),1)
         self.assertEqual(len(cards[0]['quotes']),4)
+        from data_center_presentation import project_cards
+        projected=project_cards(cards,self.h.f['load_picks'](limit=None))
+        self.assertEqual(len(projected[0]['display_analysis']),4)
 
     def test_analysis_exception_keeps_committed_prices_and_returns_safe_diagnostic(self):
         self.h.f['analyze_data_center_run'] = Mock(side_effect=RuntimeError('apiKey=DO_NOT_ECHO'))
