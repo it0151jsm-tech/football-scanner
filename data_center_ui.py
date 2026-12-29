@@ -443,9 +443,14 @@ def run_price_scan(scan_callback, load_cards, load_report, load_budget):
             render_center(load_cards(),load_report(),load_budget())
     try:
         return scan_callback(show)
-    except Exception:
+    except Exception as exc:
+        import traceback
+        frame=traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
+        location=f"{frame.filename.rsplit('/',1)[-1]}:{frame.lineno} ({frame.name})" if frame else "unknown"
         show_scan_issue('scan_error')
-        return {'status':'error','reason':'scan_or_presentation_failed'}
+        st.caption(f"รายละเอียดทางเทคนิค: {type(exc).__name__} ที่ {location}")
+        return {'status':'error','reason':'scan_or_presentation_failed',
+                'error_type':type(exc).__name__,'location':location}
     finally:
         progress.empty()
         holder.empty()
