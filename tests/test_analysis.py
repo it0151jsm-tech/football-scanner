@@ -45,28 +45,23 @@ class AnalysisTests(unittest.TestCase):
                 self.assertAlmostEqual(sum(b['ou'].values()), 100, delta=.02)
                 self.assertAlmostEqual(sum(b['selection'][k] for k in ['p_win', 'p_partial', 'p_loss']), 100, delta=.02)
 
-    def test_b_persists_normalized_poisson_score_matrix_for_ui(self):
+    def test_b_keeps_existing_top_scoreline_summary_contract(self):
         b = self.model()
-        matrix = b['score_matrix_pct']
-        self.assertEqual(len(matrix), 13)
-        self.assertTrue(all(len(row) == 13 for row in matrix))
-        self.assertAlmostEqual(sum(sum(row) for row in matrix), 100, delta=.02)
-        self.assertEqual(b['score_matrix_tail_label'], '12+')
+        self.assertEqual(len(b['top_scorelines']), 6)
+        self.assertNotIn('score_matrix_pct', b)
 
-    def test_asian_settlement_probabilities_separate_half_wins_losses_and_pushes(self):
-        cases = [
-            ('totals', 'over', 2.75, [(3, 0, 1.0)], 'p_half_win'),
-            ('totals', 'under', 2.75, [(3, 0, 1.0)], 'p_half_loss'),
-            ('spreads', 'home', 0.0, [(0, 0, 1.0)], 'p_push'),
-        ]
-        for market, side, point, matrix, expected in cases:
-            with self.subTest(market=market, side=side, point=point):
-                result = self.f['evaluate_market_poisson'](matrix, market, side, point, 2.0)
-                self.assertEqual(result[expected], 100.0)
-                self.assertAlmostEqual(sum(result[key] for key in
-                    ('p_win', 'p_half_win', 'p_push', 'p_half_loss', 'p_loss', 'p_mixed')), 100.0)
-                self.assertAlmostEqual(result['p_partial'],
-                    result['p_half_win'] + result['p_push'] + result['p_half_loss'] + result['p_mixed'])
+    def test_asian_quarter_line_ev_uses_split_settlement_without_changing_probability_contract(self):
+        over = self.f['evaluate_market_poisson']([(3, 0, 1.0)], 'totals', 'over', 2.75, 2.0)
+        under = self.f['evaluate_market_poisson']([(3, 0, 1.0)], 'totals', 'under', 2.75, 2.0)
+        push = self.f['evaluate_market_poisson']([(0, 0, 1.0)], 'spreads', 'home', 0.0, 2.0)
+        self.assertEqual(over['ev_pct'], 50.0)
+        self.assertEqual(under['ev_pct'], -25.0)
+        self.assertEqual(push['ev_pct'], 0.0)
+        self.assertEqual(over['p_partial'], 100.0)
+        self.assertEqual(under['p_partial'], 100.0)
+        self.assertEqual(push['p_partial'], 100.0)
+        self.assertNotIn('p_half_win', over)
+        self.assertNotIn('p_push', push)
 
     def test_b_missing_model_does_not_fill_probabilities(self):
         b = self.f['system_b_analysis'](None, None, None, [(2.5, 1)], 2.5)
