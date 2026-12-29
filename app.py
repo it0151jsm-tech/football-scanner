@@ -1052,6 +1052,27 @@ def score_matrix(lam_home, lam_away):
     return [(h, a, hp[h] * ap[a]) for h in range(len(hp)) for a in range(len(ap))]
 
 
+def summarize_score_matrix(matrix, top_n=6):
+    """Return the most likely scorelines from the existing Poisson matrix."""
+    try:
+        limit = max(0, min(int(top_n), 30))
+    except (TypeError, ValueError, OverflowError):
+        limit = 6
+    ranked = []
+    for item in matrix or []:
+        try:
+            home, away, probability = item
+            home, away, probability = int(home), int(away), float(probability)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if home < 0 or away < 0 or not math.isfinite(probability) or probability < 0:
+            continue
+        ranked.append((probability, home, away))
+    ranked.sort(key=lambda item: (-item[0], item[1], item[2]))
+    return [{"scoreline": f"{home}-{away}", "probability_pct": round(probability * 100.0, 2)}
+            for probability, home, away in ranked[:limit]]
+
+
 def split_line(line):
     q = round(float(line) * 4)
     if q % 2 == 0:
