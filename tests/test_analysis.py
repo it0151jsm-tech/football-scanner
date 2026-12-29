@@ -55,7 +55,7 @@ class AnalysisTests(unittest.TestCase):
         under = self.f['evaluate_market_poisson']([(3, 0, 1.0)], 'totals', 'under', 2.75, 2.0)
         push = self.f['evaluate_market_poisson']([(0, 0, 1.0)], 'spreads', 'home', 0.0, 2.0)
         self.assertEqual(over['ev_pct'], 50.0)
-        self.assertEqual(under['ev_pct'], -25.0)
+        self.assertEqual(under['ev_pct'], -50.0)
         self.assertEqual(push['ev_pct'], 0.0)
         self.assertEqual(over['p_partial'], 100.0)
         self.assertEqual(under['p_partial'], 100.0)
