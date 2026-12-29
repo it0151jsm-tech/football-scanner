@@ -116,7 +116,10 @@ class DataCenterPresentationTests(unittest.TestCase):
         projected=project_cards([card],[other,row])[0]
         self.assertEqual(len(projected['display_analysis']),1)
         self.assertNotIn('99.0/100',analysis_summary_html(projected))
-        self.assertNotIn('8.00',analysis_summary_html(projected))
+        html=analysis_summary_html(projected)
+        self.assertNotIn('Other Book',html)
+        self.assertNotIn('· ราคา 8.00',html)
+        self.assertIn('· ราคา 1.95',html)
 
     def test_form_evidence_survives_missing_ev_without_fake_b_or_c_score(self):
         card=synthetic_card();row=matching_row(card,analysis_b_json=json.dumps({'available':False,
